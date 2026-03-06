@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>ERP Empresarial Multiusuario Simplificado</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- Chart.js para gráficos -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+
+<style>
+body{font-family:Arial;margin:0;background:#f4f6f8;}
+header{background:#1f2937;color:white;padding:15px;text-align:center;font-size:20px;}
+.login{max-width:300px;margin:50px auto;background:white;padding:20px;border-radius:8px;}
+.menu{width:200px;background:#111827;position:fixed;top:0;bottom:0;color:white;padding-top:60px;display:none;}
+.menu button{width:100%;padding:15px;border:none;background:none;color:white;text-align:left;cursor:pointer;}
+.menu button:hover{background:#374151;}
+.contenido{margin-left:210px;padding:20px;display:none;}
+input{width:100%;padding:10px;margin-bottom:10px;}
+button{padding:10px;border:none;background:#2563eb;color:white;cursor:pointer;margin-bottom:5px;}
+.card{background:white;padding:15px;margin-bottom:15px;border-radius:6px;}
+li{background:white;padding:10px;margin-bottom:5px;border-radius:5px;}
+</style>
+</head>
+<body>
+
+<header>ERP Empresarial Multiusuario</header>
+
+<!-- Registro con nombre -->
+<div class="login" id="login">
+  <h2>Registro de Usuario</h2>
+  <input id="nombreUsuario" placeholder="Tu nombre">
+  <button onclick="registrarUsuario()">Registrar y Entrar</button>
+</div>
+
+<div class="menu" id="menu">
+  <button onclick="mostrar('dashboard')">Dashboard</button>
+  <button onclick="mostrar('compras')">Compras</button>
+  <button onclick="mostrar('inventario')">Inventario</button>
+  <button onclick="mostrar('rh')">Recursos Humanos</button>
+  <button onclick="mostrar('operaciones')">Operaciones</button>
+  <button onclick="logout()">Salir</button>
+</div>
+
+<div class="contenido" id="contenido">
+
+<!-- DASHBOARD -->
+<div id="dashboard">
+<h2>Panel General Mejorado</h2>
+<div class="card">Total Compras: $<span id="totalCompras">0</span></div>
+<div class="card">Total Empleados: <span id="totalEmpleados">0</span></div>
+<div class="card">Total Productos: <span id="totalProductos">0</span></div>
+
+<div class="card">
+<canvas id="graficoCompras"></canvas>
+</div>
+<div class="card">
+<canvas id="graficoStock"></canvas>
+</div>
+</div>
+
+<!-- COMPRAS -->
+<div id="compras" style="display:none">
+<h2>Compras</h2>
+<input id="buscarCompra" placeholder="Buscar compra..." onkeyup="buscarCompra()">
+<input id="producto" placeholder="Producto">
+<input id="precio" type="number" placeholder="Precio">
+<input id="cantidad" type="number" placeholder="Cantidad">
+<button onclick="guardarCompra()">Guardar</button>
+<ul id="listaCompras"></ul>
+</div>
+
+<!-- INVENTARIO -->
+<div id="inventario" style="display:none">
+<h2>Inventario</h2>
+<input id="productoInv" placeholder="Producto">
+<input id="stockInv" type="number" placeholder="Cantidad">
+<button onclick="guardarInventario()">Guardar</button>
+<ul id="listaInventario"></ul>
+</div>
+
+<!-- RH -->
+<div id="rh" style="display:none">
+<h2>Recursos Humanos</h2>
+<ul id="listaEmpleados"></ul>
+</div>
+
+<!-- OPERACIONES -->
+<div id="operaciones" style="display:none">
+<h2>Operaciones</h2>
+<input id="proyecto" placeholder="Proyecto">
+<input id="responsable" placeholder="Responsable">
+<button onclick="guardarOperacion()">Guardar</button>
+<ul id="listaOperaciones"></ul>
+</div>
+
+<script>
+///////////////////////////
+// Firebase Configuraion //
+///////////////////////////
+const firebaseConfig = {
+  apiKey: "TU_API_KEY",
+  authDomain: "TU_PROYECTO.firebaseapp.com",
+  projectId: "TU_PROYECTO_ID",
+  storageBucket: "TU_PROYECTO.appspot.com",
+  messagingSenderId: "TU_SENDER_ID",
+  appId: "TU_APP_ID"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+///////////////////////////
+// Registro con nombre   //
+///////////////////////////
+async function registrarUsuario(){
+  const nombre = document.getElementById("nombreUsuario").value.trim();
+  if(!nombre){ alert("Escribe tu nombre"); return; }
+
+  try{
+    // Verifica si ya existe
+    const snapshot = await db.collection("empleados").where("nombre","==",nombre).get();
+    if(snapshot.empty){
+      await db.collection("empleados").add({nombre, puesto:"Usuario"});
+    }
+    document.getElementById("login").style.display="none";
+    document.getElementById("menu").style.display="block";
+    document.getElementById("contenido").style.display="block";
+    escucharDatos();
+  } catch(e){
+    alert("Error al registrar: "+e.message);
+  }
+}
+
+function logout(){
+  location.reload();
+}
+
+///////////////////////////
+// Multiusuario Firestore //
+///////////////////////////
+
+let compras=[], inventario=[], empleados=[], operaciones=[];
+
+function escucharDatos(){
+  db.collection("compras").orderBy("timestamp").onSnapshot(snap=>{
+    compras=[]; snap.forEach(doc=>compras.push({id:doc.id,...doc.data()}));
+    mostrarCompras(); actualizarDashboard();
+  });
+  db.collection("inventario").onSnapshot(snap=>{
+    inventario=[]; snap.forEach(doc=>inventario.push({id:doc.id,...doc.data()}));
+    mostrarInventario(); actualizarDashboard();
+  });
+  db.collection("empleados").onSnapshot(snap=>{
+    empleados=[]; snap.forEach(doc=>empleados.push({id:doc.id,...doc.data()}));
+    mostrarEmpleados(); actualizarDashboard();
+  });
+  db.collection("operaciones").onSnapshot(snap=>{
+    operaciones=[]; snap.forEach(doc=>operaciones.push({id:doc.id,...doc.data()}));
+    mostrarOperaciones(); actualizarDashboard();
+  });
+}
+
+///////////////////////////
+// Funciones CRUD Módulos //
+///////////////////////////
+
+// ---- COMPRAS ----
+async function guardarCompra(){
+  const p=document.getElementById("producto").value;
+  const pr=Number(document.getElementById("precio").value);
+  const c=Number(document.getElementById("cantidad").value);
+  if(!p || !pr || !c){alert("Completa todos los campos");return;}
+  await db.collection("compras").add({producto:p,precio:pr,cantidad:c,timestamp:firebase.firestore.FieldValue.serverTimestamp()});
+  document.getElementById("producto").value="";
+  document.getElementById("precio").value="";
+  document.getElementById("cantidad").value="";
+}
+
+function mostrarCompras(){
+  let lista=document.getElementById("listaCompras"); lista.innerHTML="";
+  compras.forEach(c=>{
+    let li=document.createElement("li");
+    li.innerHTML=`${c.producto} $${c.precio} x ${c.cantidad} 
+      <button onclick='editarCompra("${c.id}")'>Editar</button>
+      <button onclick='eliminarCompra("${c.id}")'>Eliminar</button>`;
+    lista.appendChild(li);
+  });
+}
+
+async function editarCompra(id){
+  const docRef=db.collection("compras").doc(id);
+  const doc=await docRef.get();
+  const producto=prompt("Producto",doc.data().producto);
+  const precio=Number(prompt("Precio",doc.data().precio));
+  const cantidad=Number(prompt("Cantidad",doc.data().cantidad));
+  await docRef.update({producto,precio,cantidad});
+}
+
+async function eliminarCompra(id){await db.collection("compras").doc(id).delete();}
+function buscarCompra(){let filtro=document.getElementById("buscarCompra").value.toLowerCase();
+  document.getElementById("listaCompras").childNodes.forEach(li=>{
+    li.style.display=li.textContent.toLowerCase().includes(filtro)?"block":"none";
+  });
+}
+
+// ---- INVENTARIO ----
+async function guardarInventario(){const p=document.getElementById("productoInv").value; const s=Number(document.getElementById("stockInv").value);
+if(!p||!s){alert("Completa todos los campos");return;}
+await db.collection("inventario").add({producto:p,stock:s});
+document.getElementById("productoInv").value=""; document.getElementById("stockInv").value="";}
+function mostrarInventario(){let lista=listaInventario; lista.innerHTML="";
+inventario.forEach(i=>{let li=document.createElement("li");
+li.innerHTML=`${i.producto} - ${i.stock} <button onclick='eliminarInventario("${i.id}")'>Eliminar</button>`;
+lista.appendChild(li);});}
+async function eliminarInventario(id){await db.collection("inventario").doc(id).delete();}
+
+// ---- EMPLEADOS ----
+function mostrarEmpleados(){let lista=listaEmpleados; lista.innerHTML="";
+empleados.forEach(e=>{let li=document.createElement("li");
+li.innerHTML=`${e.nombre} - ${e.puesto}`; lista.appendChild(li);});}
+
+// ---- OPERACIONES ----
+async function guardarOperacion(){let p=proyecto.value; let r=responsable.value;
+if(!p||!r){alert("Completa todos los campos");return;}
+await db.collection("operaciones").add({proyecto:p,responsable:r}); proyecto.value=""; responsable.value="";}
+function mostrarOperaciones(){let lista=listaOperaciones; lista.innerHTML="";
+operaciones.forEach(o=>{let li=document.createElement("li");
+li.innerHTML=`${o.proyecto} - ${o.responsable} <button onclick='eliminarOperacion("${o.id}")'>Eliminar</button>`; lista.appendChild(li);});}
+async function eliminarOperacion(id){await db.collection("operaciones").doc(id).delete();}
+
+//////////////////////////
+// Dashboard y gráficos //
+//////////////////////////
+function actualizarDashboard(){
+  let total=0; compras.forEach(c=>{total+=Number(c.precio)*Number(c.cantidad);});
+  totalCompras.textContent=total;
+  totalEmpleados.textContent=empleados.length;
+  totalProductos.textContent=inventario.length;
+  graficarCompras(); graficarStock();
+}
+
+function graficarCompras(){
+  let ctx=document.getElementById('graficoCompras').getContext('2d');
+  let productos=compras.map(c=>c.producto);
+  let totales=compras.map(c=>c.precio*c.cantidad);
+  if(window.chartCompras) window.chartCompras.destroy();
+  window.chartCompras=new Chart(ctx,{type:'bar',data:{labels:productos,datasets:[{label:'Total por producto',data:totales,backgroundColor:'#2563eb'}]},options:{responsive:true,plugins:{legend:{display:false}}}});
+}
+
+function graficarStock(){
+  let ctx=document.getElementById('graficoStock').getContext('2d');
+  let productos=inventario.map(i=>i.producto);
+  let stocks=inventario.map(i=>i.stock);
+  if(window.chartStock) window.chartStock.destroy();
+  window.chartStock=new Chart(ctx,{type:'pie',data:{labels:productos,datasets:[{label:'Stock',data:stocks,backgroundColor:productos.map(()=>`hsl(${Math.random()*360},70%,60%)`)}]},options:{responsive:true}});
+}
+
+// Función para mostrar módulos
+function mostrar(id){
+  document.querySelectorAll("#contenido > div").forEach(d=>d.style.display="none");
+  document.getElementById(id).style.display="block";
+  actualizarDashboard();
+}
+
+// Inicializar
+mostrar('dashboard');
+</script>
+
+</body>
+</html>
